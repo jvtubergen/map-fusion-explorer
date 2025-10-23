@@ -1,0 +1,52 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: mapfusion-postgres
+    environment:
+      POSTGRES_DB: mapfusion
+      POSTGRES_USER: mapfusion
+      POSTGRES_PASSWORD: mapfusion
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mapfusion"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: mapfusion-backend
+    environment:
+      DATABASE_URL: postgresql://mapfusion:mapfusion@postgres:5432/mapfusion
+      FLASK_ENV: production
+      SECRET_KEY: change-this-in-production
+    volumes:
+      - ./backend:/app
+      - ../data:/data:ro  # Mount parent project data directory as read-only
+    ports:
+      - "5000:5000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: gunicorn --bind 0.0.0.0:5000 --workers 4 --timeout 120 --reload app:app
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: mapfusion-frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:
